@@ -16,23 +16,29 @@ class SpotifySearch(
     send: Send = Http.send,
     now: () => Long = () => System.currentTimeMillis
 ):
+  private val MostSpotifyGives = 10
+  private val Shown = 5
+
   private case class Token(value: String, expires: Long)
   private var token: Option[Token] = None
 
-  def tracks(text: String, limit: Int = 5): List[Track] =
+  /** The best matches, leaving out any that Spotify marks as explicit. */
+  def tracks(text: String): List[Track] =
     val query = URLEncoder.encode(text.trim, "UTF-8")
     val found = send(
       Request(
-        s"https://api.spotify.com/v1/search?type=track&limit=$limit&q=$query",
+        s"https://api.spotify.com/v1/search?type=track&limit=$MostSpotifyGives&q=$query",
         Map("Authorization" -> s"Bearer ${currentToken()}")
       )
     )
     if found.status == 401 then token = None
-    val items = json(found, "search")("tracks")("items").arr.toList
-    for
-      item <- items
-      id <- TrackId.parse(item("uri").str)
-    yield Track(id, item("name").str, item("artists").arr.toList.map(_("name").str))
+    val clean =
+      for
+        item <- json(found, "search")("tracks")("items").arr.toList
+        if !item("explicit").bool
+        id <- TrackId.parse(item("uri").str)
+      yield Track(id, item("name").str, item("artists").arr.toList.map(_("name").str))
+    clean.take(Shown)
 
   private def currentToken(): String =
     token.filter(_.expires > now()).getOrElse(newToken()).value

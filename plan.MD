@@ -54,7 +54,6 @@ Tested on 25 December 2026:
 
 Not tested yet:
 
-- [ ] Playing straight after waking, when Wi-Fi takes a moment to return
 - [ ] Whether the handwriting keyboard needs an internet connection
 
 ## Milestones
@@ -76,7 +75,8 @@ This interface isn't officially supported by Sonos, so an update could break it.
 
 - Read the client ID and secret from `spotify.properties`, which git ignores.
 - They end up inside the APK, so don't share it.
-- Show the top few matches and play the one tapped.
+- Show the top five matches and play the one tapped.
+- Leave out tracks that Spotify marks as explicit. Always on, with no setting.
 
 **Done when:** typing a title finds and plays the song.
 
@@ -93,7 +93,8 @@ This interface isn't officially supported by Sonos, so an update could break it.
 
 - Large targets, high contrast, no animation.
 - Say plainly what went wrong: no Wi-Fi, speaker not found, song not found.
-- Cope with waking up, when Wi-Fi takes a moment to return.
+- Keep trying for a minute after waking, while Wi-Fi returns: built.
+- Black on white with outlines, to suit e-ink: built.
 - Turn off BOOX's freeze for the app, and check it stays off after updates.
 
 ## Scala

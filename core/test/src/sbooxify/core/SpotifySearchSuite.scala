@@ -7,7 +7,7 @@ class SpotifySearchSuite extends munit.FunSuite:
   private val login = Response(200, """{"access_token":"abc","expires_in":3600}""")
   private val found = Response(
     200,
-    """{"tracks":{"items":[{"name":"Yellow Submarine","uri":"spotify:track:1tdltVUBkiBCW1C3yB4zyD",
+    """{"tracks":{"items":[{"name":"Yellow Submarine","uri":"spotify:track:1tdltVUBkiBCW1C3yB4zyD","explicit":false,
       |"artists":[{"name":"The Beatles"},{"name":"Friend"}]}]}}""".stripMargin
   )
 
@@ -28,6 +28,12 @@ class SpotifySearchSuite extends munit.FunSuite:
     val request = fake.asked.last
     assert(request.url.endsWith("&q=yelow+submarin+%26+more"), request.url)
     assertEquals(request.headers("Authorization"), "Bearer abc")
+
+  test("leaves out explicit tracks, and shows five"):
+    val items = (0 to 9).map: n =>
+      s"""{"name":"$n","uri":"spotify:track:${n.toString * 22}","explicit":${n % 3 == 0},"artists":[]}"""
+    val fake = Fake(Response(200, s"""{"tracks":{"items":[${items.mkString(",")}]}}"""))
+    assertEquals(fake.spotify.tracks("a").map(_.title), List("1", "2", "4", "5", "7"))
 
   test("logs in again only when the token runs out"):
     val fake = Fake()

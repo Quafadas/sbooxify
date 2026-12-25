@@ -30,9 +30,12 @@ class Sonos(val host: String, send: Send = Http.send):
       "CurrentURI" -> trackUri(track, service),
       "CurrentURIMetaData" -> trackMetadata(track, service)
     )
-    avTransport("Play", "Speed" -> "1")
+    resume()
 
   def pause(): Unit = avTransport("Pause")
+
+  /** Carries on with whatever is loaded. */
+  def resume(): Unit = avTransport("Play", "Speed" -> "1")
 
   def nowPlaying(): NowPlaying =
     val transport = avTransport("GetTransportInfo").text("CurrentTransportState") match
@@ -93,7 +96,7 @@ object Sonos:
 
   /** Finds a room by the name it has in the Sonos app. */
   def find(room: String, send: Send = Http.send): Sonos =
-    val speaker = discover().getOrElse(throw PlayerError("No Sonos found on this network"))
+    val speaker = discover().getOrElse(throw PlayerError("No Sonos found on this network", mayPass = true))
     Sonos(speaker, send).inRoom(room)
 
   private[core] def leaderOf(room: String, zoneGroupState: String): Option[String] =

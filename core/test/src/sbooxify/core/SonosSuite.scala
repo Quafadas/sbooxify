@@ -52,6 +52,11 @@ class SonosSuite extends munit.FunSuite:
       "SA_RINCON2311_X_#Svc2311-0-Token"
     )
 
+  test("resuming keeps the track that is loaded"):
+    val fake = Fake(Map.empty)
+    Sonos("speaker", fake.send).resume()
+    assertEquals(fake.actions, List("Play"))
+
   test("says so when Spotify is missing, and plays nothing"):
     val fake = Fake(Map("ListAvailableServices" -> reply("AvailableServiceDescriptorList" -> "<Services/>")))
     val e = intercept[PlayerError](Sonos("speaker", fake.send).play(song))

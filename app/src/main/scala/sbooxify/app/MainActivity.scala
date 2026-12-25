@@ -1,12 +1,12 @@
 package sbooxify.app
 
 import android.app.Activity
-import android.os.{Bundle, Handler, Looper}
+import android.graphics.Color
+import android.os.{Bundle, Handler, Looper, SystemClock}
 import android.text.{Editable, TextWatcher}
 import android.util.Log
-import android.view.ViewGroup.LayoutParams
 import android.view.inputmethod.{EditorInfo, InputMethodManager}
-import android.widget.{Button, EditText, LinearLayout, TextView}
+import android.widget.{LinearLayout, TextView}
 import java.util.concurrent.Executors
 import sbooxify.core.{NowPlaying, PlayerError, Sonos, SpotifySearch, Track, Transport}
 import scala.util.{Failure, Success, Try}
@@ -15,6 +15,10 @@ class MainActivity extends Activity:
   private val Tag = "sbooxify"
   private val Room = "Living Room"
   private val PollMillis = 2000L
+
+  /** How long to keep trying while Wi-Fi comes back after sleep. */
+  private val PatienceMillis = 60000L
+  private val RetryMillis = 1000L
 
   /** How long the pen must rest before searching. */
   private val SearchDelayMillis = 2000L
@@ -28,41 +32,36 @@ class MainActivity extends Activity:
   private var speaker: Option[Sonos] = None
   private val spotify = SpotifySearch(BuildConfig.SPOTIFY_CLIENT_ID, BuildConfig.SPOTIFY_CLIENT_SECRET)
 
-  private lazy val song = EditText(this)
-  private lazy val results = LinearLayout(this)
-  private lazy val message = TextView(this)
-  private lazy val status = TextView(this)
+  private lazy val eink = Eink(this)
+  private lazy val song = eink.input("Write a song name")
+  private lazy val playPause = eink.button(R.drawable.ic_play, "Play")(switchPlaying())
+  private var playing = false
+  private lazy val results = eink.column()
+  private lazy val message = eink.text(24)
+  private lazy val status = eink.text(24)
   private var visible = false
   private var searched = ""
 
   override def onCreate(saved: Bundle): Unit =
     super.onCreate(saved)
-    val column = LinearLayout(this)
-    column.setOrientation(LinearLayout.VERTICAL)
+    val column = eink.column()
+    column.setBackgroundColor(Color.WHITE)
     column.setPadding(48, 48, 48, 48)
 
-    song.setHint("Song name")
-    song.setSingleLine(true)
-    song.setTextSize(28)
     song.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI)
     song.setOnEditorActionListener: (_, _, _) =>
       search()
       true
     song.addTextChangedListener(searchAfterWriting)
-    column.addView(song)
+    column.addView(song, eink.wide)
+
     val buttons = LinearLayout(this)
-    List(
-      button("New song")(newSong()),
-      button("Search")(search()),
-      button("Pause")(command("Pausing...")(_.pause()))
-    ).foreach(buttons.addView(_, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1)))
-    column.addView(buttons)
-    results.setOrientation(LinearLayout.VERTICAL)
-    column.addView(results)
-    List(message, status).foreach: view =>
-      view.setTextSize(24)
-      view.setPadding(0, 32, 0, 0)
-      column.addView(view)
+    buttons.addView(eink.button(R.drawable.ic_write, "Write")(startWriting()), eink.share(last = false))
+    buttons.addView(eink.button(R.drawable.ic_search, "Search")(search()), eink.share(last = false))
+    buttons.addView(playPause, eink.share(last = true))
+    column.addView(buttons, eink.wide)
+
+    List(results, message, status).foreach(column.addView(_, eink.wide))
     setContentView(column)
     song.requestFocus()
 
@@ -70,6 +69,13 @@ class MainActivity extends Activity:
     super.onResume()
     visible = true
     poll()
+    // Going to sleep drops a search that was under way
+    if written.nonEmpty && results.getChildCount == 0 then find(written)
+
+  /** Android doesn't bring the keyboard back after the lock screen. */
+  override def onWindowFocusChanged(focused: Boolean): Unit =
+    super.onWindowFocusChanged(focused)
+    if focused && written.isEmpty then ui.post(() => keyboard.showSoftInput(song, 0))
 
   override def onPause(): Unit =
     visible = false
@@ -80,13 +86,6 @@ class MainActivity extends Activity:
     network.shutdown()
     super.onDestroy()
 
-  private def button(label: String)(onTap: => Unit): Button =
-    val b = Button(this)
-    b.setText(label)
-    b.setTextSize(28)
-    b.setOnClickListener(_ => onTap)
-    b
-
   private lazy val keyboard = getSystemService(classOf[InputMethodManager])
 
   private def hideKeyboard(): Unit =
@@ -94,7 +93,8 @@ class MainActivity extends Activity:
 
   private def written = song.getText.toString.trim
 
-  private def newSong(): Unit =
+  /** Clears the last song and brings the keyboard back. */
+  private def startWriting(): Unit =
     song.setText("")
     results.removeAllViews()
     show(message, "")
@@ -118,7 +118,7 @@ class MainActivity extends Activity:
     searched = text
     if text.nonEmpty then
       show(message, "Searching...")
-      background(spotify.tracks(text)): result =>
+      patiently(text == searched)(background(spotify.tracks(text))): result =>
         // The text may have moved on while Spotify was answering
         if text == searched && written.nonEmpty then
           result match
@@ -136,20 +136,55 @@ class MainActivity extends Activity:
     show(message, "")
     results.removeAllViews()
     tracks.foreach: track =>
-      val label = s"${track.title}\n${track.artists.mkString(", ")}"
-      results.addView(button(label)(command(s"Starting ${track.title}...")(_.play(track.id))))
+      val choice = eink.choice(R.drawable.ic_play, track.title, track.artists.mkString(", ")):
+        command(s"Starting ${track.title}...")(_.play(track.id))
+      results.addView(choice, eink.wide)
     Log.i(Tag, s"offered: ${tracks.map(_.title).mkString(" | ")}")
 
+  private def switchPlaying(): Unit =
+    if playing then command("Pausing...")(_.pause())
+    else command("Playing...")(_.resume())
+
+  /** Only redraws on a change, to spare the e-ink screen. */
+  private def offerPause(nowPlaying: Boolean): Unit =
+    if nowPlaying != playing then
+      playing = nowPlaying
+      if playing then eink.relabel(playPause, R.drawable.ic_pause, "Pause")
+      else eink.relabel(playPause, R.drawable.ic_play, "Play")
+
+  /** A newer command replaces one still waiting for Wi-Fi. */
+  private var latest = 0
+
   private def command(progress: String)(action: Sonos => Unit): Unit =
+    latest += 1
+    val mine = latest
     show(message, progress)
-    ask(action):
-      case Success(_) => show(message, "")
+    patiently(mine == latest)(ask(action)):
+      case Success(_) =>
+        show(message, "")
+        poll()
       case Failure(e) => show(message, PlayerError.explain(e))
+
+  /** Retries problems that may pass, for as long as the result is still wanted. */
+  private def patiently[A](wanted: => Boolean)(attempt: (Try[A] => Unit) => Unit)(
+      done: Try[A] => Unit
+  ): Unit =
+    val deadline = SystemClock.elapsedRealtime + PatienceMillis
+    def go(): Unit = attempt: result =>
+      if wanted then
+        result match
+          case Failure(e) if PlayerError.mayPass(e) && SystemClock.elapsedRealtime < deadline =>
+            show(message, "Waiting for Wi-Fi...")
+            ui.postDelayed(() => if wanted then go(), RetryMillis)
+          case _ => done(result)
+    go()
 
   private val pollAgain: Runnable = () => poll()
 
   private def poll(): Unit =
     ask(_.nowPlaying()): result =>
+      result.foreach: now =>
+        offerPause(now.transport == Transport.Playing || now.transport == Transport.Changing)
       show(
         status,
         result match
