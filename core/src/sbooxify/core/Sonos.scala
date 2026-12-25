@@ -8,7 +8,14 @@ import Xml.{children, elements, text}
 enum Transport:
   case Playing, Paused, Stopped, Changing
 
-case class NowPlaying(transport: Transport, title: Option[String], artist: Option[String])
+/** @param position in whole seconds, which is all a Sonos reports */
+case class NowPlaying(
+    transport: Transport,
+    title: Option[String],
+    artist: Option[String],
+    position: Option[Int] = None,
+    duration: Option[Int] = None
+)
 
 /** Controls one Sonos room over the home network.
   *
@@ -43,11 +50,15 @@ class Sonos(val host: String, send: Send = Http.send):
       case Some("PAUSED_PLAYBACK") => Transport.Paused
       case Some("TRANSITIONING")   => Transport.Changing
       case _                       => Transport.Stopped
-    val track = avTransport("GetPositionInfo")
-      .text("TrackMetaData")
-      .filter(_.startsWith("<"))
-      .map(Xml.parse)
-    NowPlaying(transport, track.flatMap(_.text("dc:title")), track.flatMap(_.text("dc:creator")))
+    val info = avTransport("GetPositionInfo")
+    val track = info.text("TrackMetaData").filter(_.startsWith("<")).map(Xml.parse)
+    NowPlaying(
+      transport,
+      track.flatMap(_.text("dc:title")),
+      track.flatMap(_.text("dc:creator")),
+      info.text("RelTime").flatMap(seconds),
+      info.text("TrackDuration").flatMap(seconds)
+    )
 
   /** Any speaker knows them all. Commands must go to the leader of a group. */
   private def inRoom(room: String): Sonos =
@@ -141,6 +152,12 @@ object Sonos:
         reply.getAddress.getHostAddress
       )
     catch case _: SocketTimeoutException => None
+
+  /** From h:mm:ss. */
+  private def seconds(time: String): Option[Int] =
+    time.split(':').map(_.toIntOption) match
+      case Array(Some(h), Some(m), Some(s)) => Some(h * 3600 + m * 60 + s)
+      case _                                => None
 
   private def encoded(track: TrackId) = s"spotify%3atrack%3a${track.value}"
 

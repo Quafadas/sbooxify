@@ -68,6 +68,8 @@ class SonosSuite extends munit.FunSuite:
       Map(
         "GetTransportInfo" -> reply("CurrentTransportState" -> "PLAYING"),
         "GetPositionInfo" -> reply(
+          "RelTime" -> "0:01:03",
+          "TrackDuration" -> "1:02:39",
           "TrackMetaData" ->
             """<DIDL-Lite xmlns:dc="d"><item><dc:title>Rock &amp; Roll</dc:title><dc:creator>Someone</dc:creator></item></DIDL-Lite>"""
         )
@@ -75,14 +77,14 @@ class SonosSuite extends munit.FunSuite:
     )
     assertEquals(
       Sonos("speaker", fake.send).nowPlaying(),
-      NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"))
+      NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"), Some(63), Some(3759))
     )
 
   test("copes with nothing loaded"):
     val fake = Fake(
       Map(
         "GetTransportInfo" -> reply("CurrentTransportState" -> "STOPPED"),
-        "GetPositionInfo" -> reply("TrackMetaData" -> "NOT_IMPLEMENTED")
+        "GetPositionInfo" -> reply("TrackMetaData" -> "NOT_IMPLEMENTED", "RelTime" -> "NOT_IMPLEMENTED")
       )
     )
     assertEquals(Sonos("speaker", fake.send).nowPlaying(), NowPlaying(Transport.Stopped, None, None))

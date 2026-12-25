@@ -5,16 +5,20 @@ import android.graphics.Color
 import android.os.{Bundle, Handler, Looper, SystemClock}
 import android.text.{Editable, TextWatcher}
 import android.util.Log
+import android.view.{View, WindowManager}
 import android.view.inputmethod.{EditorInfo, InputMethodManager}
 import android.widget.{LinearLayout, TextView}
 import java.util.concurrent.Executors
-import sbooxify.core.{NowPlaying, PlayerError, Sonos, SpotifySearch, Track, Transport}
+import sbooxify.core.{LyricsSearch, NowPlaying, PlayerError, Sonos, SpotifySearch, Track, Transport}
 import scala.util.{Failure, Success, Try}
 
 class MainActivity extends Activity:
   private val Tag = "sbooxify"
   private val Room = "Living Room"
   private val PollMillis = 2000L
+
+  /** Out of step with whole seconds, which is how karaoke finds its place. */
+  private val KaraokePollMillis = 1300L
 
   /** How long to keep trying while Wi-Fi comes back after sleep. */
   private val PatienceMillis = 60000L
@@ -34,11 +38,26 @@ class MainActivity extends Activity:
 
   private lazy val eink = Eink(this)
   private lazy val song = eink.input("Write a song name")
-  private lazy val playPause = eink.button(R.drawable.ic_play, "Play")(switchPlaying())
+  private val lyrics = LyricsSearch()
+
+  /** One for each screen, always showing the same. */
+  private lazy val playPause = List.fill(2)(eink.button(R.drawable.ic_play, "Play")(switchPlaying()))
+  private lazy val karaoke = Karaoke(
+    this,
+    eink,
+    List(eink.button(R.drawable.ic_back, "Back")(stopSinging()), playPause(1)),
+    (now, done) =>
+      background(lyrics.find(now.title.getOrElse(""), now.artist.getOrElse(""), now.duration.getOrElse(0))):
+        case Success(Some(words)) => done(Right(words))
+        case Success(None)        => done(Left("No timed lyrics for this song"))
+        case Failure(e)           => done(Left(PlayerError.explain(e)))
+  )
+  private var singing = false
   private var playing = false
   private lazy val results = eink.column()
   private lazy val message = eink.text(24)
   private lazy val status = eink.text(24)
+  private var writing: View = scala.compiletime.uninitialized
   private var visible = false
   private var searched = ""
 
@@ -58,33 +77,54 @@ class MainActivity extends Activity:
     val buttons = LinearLayout(this)
     buttons.addView(eink.button(R.drawable.ic_write, "Write")(startWriting()), eink.share(last = false))
     buttons.addView(eink.button(R.drawable.ic_search, "Search")(search()), eink.share(last = false))
-    buttons.addView(playPause, eink.share(last = true))
+    buttons.addView(playPause(0), eink.share(last = false))
+    buttons.addView(eink.button(R.drawable.ic_sing, "Sing")(startSinging()), eink.share(last = true))
     column.addView(buttons, eink.wide)
 
     List(results, message, status).foreach(column.addView(_, eink.wide))
-    setContentView(column)
+    writing = column
+    setContentView(writing)
     song.requestFocus()
 
   override def onResume(): Unit =
     super.onResume()
     visible = true
     poll()
+    if singing then karaoke.start()
     // Going to sleep drops a search that was under way
     if written.nonEmpty && results.getChildCount == 0 then find(written)
 
   /** Android doesn't bring the keyboard back after the lock screen. */
   override def onWindowFocusChanged(focused: Boolean): Unit =
     super.onWindowFocusChanged(focused)
-    if focused && written.isEmpty then ui.post(() => keyboard.showSoftInput(song, 0))
+    if focused && written.isEmpty && !singing then ui.post(() => keyboard.showSoftInput(song, 0))
 
   override def onPause(): Unit =
     visible = false
+    if singing then karaoke.stop()
     ui.removeCallbacksAndMessages(null)
     super.onPause()
 
   override def onDestroy(): Unit =
     network.shutdown()
     super.onDestroy()
+
+  private def startSinging(): Unit =
+    singing = true
+    hideKeyboard()
+    setContentView(karaoke.view)
+    getWindow.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    karaoke.start()
+    poll()
+
+  private def stopSinging(): Unit =
+    singing = false
+    karaoke.stop()
+    getWindow.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    setContentView(writing)
+
+  override def onBackPressed(): Unit =
+    if singing then stopSinging() else super.onBackPressed()
 
   private lazy val keyboard = getSystemService(classOf[InputMethodManager])
 
@@ -149,8 +189,9 @@ class MainActivity extends Activity:
   private def offerPause(nowPlaying: Boolean): Unit =
     if nowPlaying != playing then
       playing = nowPlaying
-      if playing then eink.relabel(playPause, R.drawable.ic_pause, "Pause")
-      else eink.relabel(playPause, R.drawable.ic_play, "Play")
+      playPause.foreach: b =>
+        if playing then eink.relabel(b, R.drawable.ic_pause, "Pause")
+        else eink.relabel(b, R.drawable.ic_play, "Play")
 
   /** A newer command replaces one still waiting for Wi-Fi. */
   private var latest = 0
@@ -182,17 +223,18 @@ class MainActivity extends Activity:
   private val pollAgain: Runnable = () => poll()
 
   private def poll(): Unit =
-    ask(_.nowPlaying()): result =>
-      result.foreach: now =>
+    ask(s => (s.nowPlaying(), SystemClock.elapsedRealtime)): result =>
+      result.foreach: (now, at) =>
+        if singing then karaoke.update(now, at)
         offerPause(now.transport == Transport.Playing || now.transport == Transport.Changing)
       show(
         status,
         result match
-          case Success(now) => describe(now)
-          case Failure(e)   => PlayerError.explain(e)
+          case Success((now, _)) => describe(now)
+          case Failure(e)        => PlayerError.explain(e)
       )
       ui.removeCallbacks(pollAgain)
-      if visible then ui.postDelayed(pollAgain, PollMillis)
+      if visible then ui.postDelayed(pollAgain, if singing then KaraokePollMillis else PollMillis)
 
   /** A failure forgets the speaker, in case its address or group has changed. */
   private def ask[A](action: Sonos => A)(done: Try[A] => Unit): Unit =

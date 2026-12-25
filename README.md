@@ -8,6 +8,10 @@ Write with the pen, using the tablet's own handwriting keyboard. The app
 searches Spotify, you tap a match, and it plays on the Sonos directly over the
 home network. See [plan.MD](plan.MD) for the design.
 
+Sing shows the words in time with the song. They come from
+[LRCLIB](https://lrclib.net), which is sent the title, artist and length of
+whatever is playing while that screen is open.
+
 ## Build
 
 Search needs an app from [Spotify's developer site](https://developer.spotify.com/dashboard).
@@ -28,4 +32,4 @@ missing SDK packages once their licences are accepted.
 ./mill app.androidApk   # out/app/androidApk.dest/app.apk
 ```
 
-Not affiliated with Spotify, Sonos or Onyx.
+Not affiliated with Spotify, Sonos, Onyx or LRCLIB.
