@@ -1,0 +1,37 @@
+//| mill-version: 1.4.2
+//| mill-jvm-version: temurin:21
+package build
+
+import mill.*, androidlib.*, scalalib.*
+
+// Scala 3.8+ compiles lazy vals to VarHandle, which Android only has from API 33.
+// The tablet is on API 30.
+val scala3 = "3.7.3"
+
+object sdk extends AndroidSdkModule {
+  def buildToolsVersion = "35.0.0"
+}
+
+/** Decisions only: no Android imports, so it runs and tests on the JVM. */
+object core extends ScalaModule {
+  def scalaVersion = scala3
+  // Bytecode Android's D8 can always read, whichever JDK runs the build
+  def scalacOptions = Seq("-java-output-version", "11", "-deprecation", "-Wunused:all")
+
+  object test extends ScalaTests, TestModule.Munit {
+    def munitVersion = "1.1.1"
+  }
+}
+
+object app extends AndroidAppScalaModule {
+  def scalaVersion = scala3
+  def scalacOptions = Seq("-deprecation", "-Wunused:all")
+  def moduleDeps = Seq(core)
+
+  def androidSdkModule = mill.api.ModuleRef(sdk)
+  def androidMinSdk = 30
+  def androidTargetSdk = 30
+  def androidCompileSdk = 35
+  def androidApplicationId = "sbooxify.app"
+  def androidApplicationNamespace = "sbooxify.app"
+}

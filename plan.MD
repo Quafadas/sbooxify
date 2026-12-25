@@ -1,0 +1,130 @@
+# Handwritten song player for a BOOX Note Air 2 Plus
+
+## Goal
+
+Write a song name on the e-ink tablet, and it plays on the living room Sonos.
+This is a personal experiment for one tablet at home.
+
+A second goal is to learn how the tablet works. Rooting may come later, but the
+app must not depend on it.
+
+## Design
+
+```
+pen strokes -> handwriting recognition -> text
+            -> Spotify Web API search  -> pick from the top matches -> track ID
+            -> Sonos, over the home network
+```
+
+Spotify's API only does the search. The Sonos streams the song itself, using
+the Spotify account linked in the Sonos app. The Spotify app isn't needed on
+the tablet.
+
+### Why not play through the Spotify app?
+
+This was the first design, and it's what the code does today. It works, but:
+
+- Spotify lets another app play, pause and read the status, but silently
+  ignores requests to choose a song in the background. Its app has to come to
+  the front for a second or two.
+- BOOX turns Wi-Fi off when the tablet sleeps, which drops the speaker. It
+  doesn't come back on waking.
+- Reconnecting means tapping through Spotify's screens, and the device list
+  only opens once a song is loaded.
+- Android only says "remote speaker", not which one.
+- BOOX "freezes" (disables) apps, including newly installed ones.
+
+### Why not play through the Web API?
+
+A device marked `is_restricted` accepts no Web API commands, and Sonos speakers
+are reported to be restricted. Not tested here.
+
+## What we have proven
+
+Tested on 25 December 2026:
+
+| Finding | Evidence |
+|---|---|
+| Scala 3.7.3, built with Mill 1.4.2, runs on the tablet | App opens in under a second on Android 11 |
+| The Sonos plays a Spotify track sent straight to it | Playing within about 3 seconds, queue untouched |
+| The Spotify app can start a song by name | Search intent, including from a cold start |
+| `adb shell cmd media_session dispatch pause` probably crashes Spotify | Crash log at the same time; pausing from our app is fine |
+
+Not tested yet:
+
+- [ ] Search with only a client ID and secret, without a user login
+- [ ] Sonos control from the tablet (so far only from a Mac)
+- [ ] Handwriting recognition on real writing
+- [ ] Pen responsiveness in our own app
+
+## Milestones
+
+### 1. Scala on the tablet: done
+
+### 2. Play on the Sonos
+
+- Find the speaker by name on the network, rather than fixing its address.
+- Call its AVTransport service on port 1400: `SetAVTransportURI`, then `Play`.
+- Read the Spotify service details from the Sonos where possible.
+- Show title, artist and playing state, with Pause.
+- Remove the Spotify app code, notification access and overlay permission.
+
+This interface isn't officially supported by Sonos, so an update could break it.
+
+**Done when:** a button on the tablet plays a fixed track on the Sonos.
+
+### 3. Search
+
+- Read the client ID and secret from `spotify.properties`, which git ignores.
+- They end up inside the APK, so don't share it.
+- Show the top few matches and play the one tapped.
+
+**Done when:** typing a title finds and plays the song.
+
+### 4. Handwriting
+
+- Start with a plain Android canvas and stylus events. Only add the BOOX pen SDK
+  if the ink feels too slow.
+- Pass timestamped points to ML Kit Digital Ink Recognition. Models download
+  once, then work offline.
+
+**Done when:** most written titles are read correctly.
+
+### 5. Daily use
+
+- One full-screen writing area, large targets, high contrast, no animation.
+- Say plainly what went wrong: no Wi-Fi, speaker not found, song not found.
+- Cope with waking up, when Wi-Fi takes a moment to return.
+- Turn off BOOX's freeze for the app, and check it stays off after updates.
+
+## Scala
+
+- **Scala 3.7.3.** Scala 3.8 and later compile `lazy val` to `VarHandle`, which
+  Android only has from API 33. The tablet is on API 30.
+- **Plain Android views**, not Jetpack Compose, which needs a Kotlin compiler
+  plugin.
+- **`core` has no Android imports**, so its logic is tested on the JVM.
+
+## Root (later, separate track)
+
+Only once the app works, and never a requirement. The bootloader already reports
+as unlocked.
+
+1. Get a USB "Qualcomm EDL 9008" cable, and confirm it works on this tablet
+   before writing anything.
+2. Dump every partition except user data, check hashes and keep a second copy.
+3. Write the **unmodified** boot image back and check that the tablet boots.
+4. Patch the boot image with Magisk and write it to the active slot only.
+
+Rules:
+
+- Never write `xbl*`, `abl*`, `tz*`, `rpm*`, `hyp*` or `devcfg*`.
+- No custom e-ink waveforms or voltage changes: they can damage the screen.
+- **Claude Code must ask before running any command that writes to a partition.**
+
+References:
+
+- [Rooting guide for this model](https://www.mobileread.com/forums/showthread.php?t=349397)
+- [Boox Palma project](https://github.com/erickarnis/boox-palma-1)
+- [open-boox](https://github.com/kylesmile/open-boox)
+- [Unofficial BOOX pen SDK docs](https://progressive-kiwi.github.io/onyx-inking-unofficial-docs/)

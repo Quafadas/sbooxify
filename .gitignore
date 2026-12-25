@@ -1,0 +1,14 @@
+out/
+.bsp/
+.metals/
+.bloop/
+.idea/
+.DS_Store
+.vscode/
+
+# Credentials and signing keys
+spotify.properties
+local.properties
+*.jks
+*.keystore
+.env
