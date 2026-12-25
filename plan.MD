@@ -11,7 +11,7 @@ app must not depend on it.
 ## Design
 
 ```
-pen strokes -> handwriting recognition -> text
+pen -> BOOX handwriting keyboard -> text
             -> Spotify Web API search  -> pick from the top matches -> track ID
             -> Sonos, over the home network
 ```
@@ -55,8 +55,7 @@ Tested on 25 December 2026:
 Not tested yet:
 
 - [ ] Playing straight after waking, when Wi-Fi takes a moment to return
-- [ ] Handwriting recognition on real writing
-- [ ] Pen responsiveness in our own app
+- [ ] Whether the handwriting keyboard needs an internet connection
 
 ## Milestones
 
@@ -81,18 +80,18 @@ This interface isn't officially supported by Sonos, so an update could break it.
 
 **Done when:** typing a title finds and plays the song.
 
-### 4. Handwriting
+### 4. Handwriting: done
 
-- Start with a plain Android canvas and stylus events. Only add the BOOX pen SDK
-  if the ink feels too slow.
-- Pass timestamped points to ML Kit Digital Ink Recognition. Models download
-  once, then work offline.
-
-**Done when:** most written titles are read correctly.
+- The BOOX keyboard has a pen mode that writes into any text box, so the app
+  needs no recognition of its own.
+- The keyboard opens by itself, and the app searches once the pen rests. It then
+  closes the keyboard, whose writing area otherwise swallows taps on the results.
+- Google's ML Kit was the other option. It adds about 16 MB and a writing screen
+  to build, but would work without BOOX's keyboard.
 
 ### 5. Daily use
 
-- One full-screen writing area, large targets, high contrast, no animation.
+- Large targets, high contrast, no animation.
 - Say plainly what went wrong: no Wi-Fi, speaker not found, song not found.
 - Cope with waking up, when Wi-Fi takes a moment to return.
 - Turn off BOOX's freeze for the app, and check it stays off after updates.

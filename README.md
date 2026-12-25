@@ -4,9 +4,9 @@ A personal experiment: write a song name on an old BOOX Note Air 2 Plus e-ink
 tablet, and have it play on a Sonos speaker. Written in Scala 3, including the
 build.
 
-Work in progress. So far you can type a song name, pick from the matches, and
-it plays on the Sonos directly over the home network. Handwriting comes next;
-see [plan.MD](plan.MD).
+Write with the pen, using the tablet's own handwriting keyboard. The app
+searches Spotify, you tap a match, and it plays on the Sonos directly over the
+home network. See [plan.MD](plan.MD) for the design.
 
 ## Build
 

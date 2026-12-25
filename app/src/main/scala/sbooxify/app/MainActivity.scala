@@ -2,7 +2,9 @@ package sbooxify.app
 
 import android.app.Activity
 import android.os.{Bundle, Handler, Looper}
+import android.text.{Editable, TextWatcher}
 import android.util.Log
+import android.view.ViewGroup.LayoutParams
 import android.view.inputmethod.{EditorInfo, InputMethodManager}
 import android.widget.{Button, EditText, LinearLayout, TextView}
 import java.util.concurrent.Executors
@@ -13,6 +15,9 @@ class MainActivity extends Activity:
   private val Tag = "sbooxify"
   private val Room = "Living Room"
   private val PollMillis = 2000L
+
+  /** How long the pen must rest before searching. */
+  private val SearchDelayMillis = 2000L
 
   private val ui = Handler(Looper.getMainLooper)
 
@@ -28,6 +33,7 @@ class MainActivity extends Activity:
   private lazy val message = TextView(this)
   private lazy val status = TextView(this)
   private var visible = false
+  private var searched = ""
 
   override def onCreate(saved: Bundle): Unit =
     super.onCreate(saved)
@@ -42,16 +48,23 @@ class MainActivity extends Activity:
     song.setOnEditorActionListener: (_, _, _) =>
       search()
       true
+    song.addTextChangedListener(searchAfterWriting)
     column.addView(song)
-    column.addView(button("Search")(search()))
+    val buttons = LinearLayout(this)
+    List(
+      button("New song")(newSong()),
+      button("Search")(search()),
+      button("Pause")(command("Pausing...")(_.pause()))
+    ).foreach(buttons.addView(_, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1)))
+    column.addView(buttons)
     results.setOrientation(LinearLayout.VERTICAL)
     column.addView(results)
-    column.addView(button("Pause")(command("Pausing...")(_.pause())))
     List(message, status).foreach: view =>
       view.setTextSize(24)
       view.setPadding(0, 32, 0, 0)
       column.addView(view)
     setContentView(column)
+    song.requestFocus()
 
   override def onResume(): Unit =
     super.onResume()
@@ -74,19 +87,52 @@ class MainActivity extends Activity:
     b.setOnClickListener(_ => onTap)
     b
 
+  private lazy val keyboard = getSystemService(classOf[InputMethodManager])
+
+  private def hideKeyboard(): Unit =
+    keyboard.hideSoftInputFromWindow(song.getWindowToken, 0)
+
+  private def written = song.getText.toString.trim
+
+  private def newSong(): Unit =
+    song.setText("")
+    results.removeAllViews()
+    show(message, "")
+    song.requestFocus()
+    keyboard.showSoftInput(song, 0)
+
+  private val penRested: Runnable = () => if written != searched then find(written)
+
+  private object searchAfterWriting extends TextWatcher:
+    def beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int): Unit = ()
+    def onTextChanged(s: CharSequence, start: Int, before: Int, count: Int): Unit = ()
+    def afterTextChanged(s: Editable): Unit =
+      ui.removeCallbacks(penRested)
+      ui.postDelayed(penRested, SearchDelayMillis)
+
   private def search(): Unit =
-    val text = song.getText.toString.trim
+    ui.removeCallbacks(penRested)
+    find(written)
+
+  private def find(text: String): Unit =
+    searched = text
     if text.nonEmpty then
-      getSystemService(classOf[InputMethodManager])
-        .hideSoftInputFromWindow(song.getWindowToken, 0)
-      results.removeAllViews()
       show(message, "Searching...")
-      background(spotify.tracks(text)):
-        case Success(Nil)    => show(message, s"Nothing found for: $text")
-        case Success(tracks) => offer(tracks)
-        case Failure(e)      => show(message, PlayerError.explain(e))
+      background(spotify.tracks(text)): result =>
+        // The text may have moved on while Spotify was answering
+        if text == searched && written.nonEmpty then
+          result match
+            case Success(Nil) =>
+              results.removeAllViews()
+              show(message, s"Nothing found for: $text")
+            case Success(tracks) => offer(tracks)
+            case Failure(e) =>
+              searched = ""
+              show(message, PlayerError.explain(e))
 
   private def offer(tracks: List[Track]): Unit =
+    // In pen mode the keyboard covers the results and swallows taps
+    hideKeyboard()
     show(message, "")
     results.removeAllViews()
     tracks.foreach: track =>
