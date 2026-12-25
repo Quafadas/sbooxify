@@ -12,7 +12,8 @@ case class NowPlaying(
     title: Option[String] = None,
     artist: Option[String] = None,
     position: Option[Position] = None,
-    duration: Option[Int] = None
+    duration: Option[Int] = None,
+    track: Option[TrackId] = None
 )
 
 /** Somewhere to play songs. Every call blocks, and throws [[PlayerError]] or `IOException`. */

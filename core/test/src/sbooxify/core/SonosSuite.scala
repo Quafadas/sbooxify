@@ -70,6 +70,7 @@ class SonosSuite extends munit.FunSuite:
         "GetPositionInfo" -> reply(
           "RelTime" -> "0:01:03",
           "TrackDuration" -> "1:02:39",
+          "TrackURI" -> "x-sonos-spotify:spotify%3atrack%3a1tdltVUBkiBCW1C3yB4zyD?sid=9&flags=8224&sn=1",
           "TrackMetaData" ->
             """<DIDL-Lite xmlns:dc="d"><item><dc:title>Rock &amp; Roll</dc:title><dc:creator>Someone</dc:creator></item></DIDL-Lite>"""
         )
@@ -77,7 +78,8 @@ class SonosSuite extends munit.FunSuite:
     )
     assertEquals(
       Sonos("speaker", fake.send).nowPlaying(),
-      NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"), Some(Position(63000, 1000)), Some(3759))
+      NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"), Some(Position(63000, 1000)), Some(3759),
+        TrackId.parse("spotify:track:1tdltVUBkiBCW1C3yB4zyD"))
     )
 
   test("copes with nothing loaded"):

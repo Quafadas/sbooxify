@@ -66,12 +66,18 @@ class SpotifyPlayerSuite extends munit.FunSuite:
     assertEquals(closing.calls.count(_ == "devices"), 2)
 
   test("reads what is playing"):
-    val item = """{"name":"Song","artists":[{"name":"Someone"}],"duration_ms":159600}"""
+    val item = """{"name":"Song","artists":[{"name":"Someone"}],"duration_ms":159600,"uri":"spotify:track:1tdltVUBkiBCW1C3yB4zyD"}"""
     val fake = Fake({ case "me/player" => Response(200, state("mine", item)) })
     assertEquals(
       fake.player.nowPlaying(),
-      NowPlaying(Transport.Playing, Some("Song"), Some("Someone"), Some(Position(13900, 300)), Some(160))
+      NowPlaying(Transport.Playing, Some("Song"), Some("Someone"), Some(Position(13900, 300)), Some(160), Some(track))
     )
+
+  test("recognises the track asked for when Spotify swaps in another copy"):
+    val item = s"""{"name":"Song","artists":[],"duration_ms":1000,"uri":"spotify:track:${"9" * 22}",
+      "linked_from":{"uri":"spotify:track:${track.value}"}}"""
+    val fake = Fake({ case "me/player" => Response(200, state("mine", item)) })
+    assertEquals(fake.player.nowPlaying().track, Some(track))
 
   test("ignores what another device plays, and copes with nothing"):
     val stopped = NowPlaying(Transport.Stopped)

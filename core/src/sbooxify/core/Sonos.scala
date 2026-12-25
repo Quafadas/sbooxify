@@ -44,7 +44,8 @@ class Sonos(val host: String, send: Send = Http.send) extends Player:
       track.flatMap(_.text("dc:title")),
       track.flatMap(_.text("dc:creator")),
       info.text("RelTime").flatMap(seconds).map(s => Position(s * 1000L, within = 1000)),
-      info.text("TrackDuration").flatMap(seconds)
+      info.text("TrackDuration").flatMap(seconds),
+      info.text("TrackURI").flatMap(trackOf)
     )
 
   /** Any speaker knows them all. Commands must go to the leader of a group. */
@@ -145,6 +146,10 @@ object Sonos:
     time.split(':').map(_.toIntOption) match
       case Array(Some(h), Some(m), Some(s)) => Some(h * 3600 + m * 60 + s)
       case _                                => None
+
+  /** The reverse of trackUri. None for anything but a Spotify track. */
+  private def trackOf(uri: String): Option[TrackId] =
+    Option.when(uri.startsWith("x-sonos-spotify:"))(uri.replaceAll("(?i)%3a", ":")).flatMap(TrackId.parse)
 
   private def encoded(track: TrackId) = s"spotify%3atrack%3a${track.value}"
 

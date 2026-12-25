@@ -29,11 +29,11 @@ class SpotifySearchSuite extends munit.FunSuite:
     assert(request.url.endsWith("&q=yelow+submarin+%26+more"), request.url)
     assertEquals(request.headers("Authorization"), "Bearer abc")
 
-  test("leaves out explicit tracks, and shows five"):
+  test("leaves out explicit tracks, and keeps the rest in order"):
     val items = (0 to 9).map: n =>
       s"""{"name":"$n","uri":"spotify:track:${n.toString * 22}","explicit":${n % 3 == 0},"artists":[]}"""
     val fake = Fake(Response(200, s"""{"tracks":{"items":[${items.mkString(",")}]}}"""))
-    assertEquals(fake.spotify.tracks("a").map(_.title), List("1", "2", "4", "5", "7"))
+    assertEquals(fake.spotify.tracks("a").map(_.title), List("1", "2", "4", "5", "7", "8"))
 
   test("logs in again only when the token runs out"):
     val fake = Fake()

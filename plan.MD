@@ -77,7 +77,7 @@ This interface isn't officially supported by Sonos, so an update could break it.
 
 - Read the client ID and secret from `spotify.properties`, which git ignores.
 - They end up inside the APK, so don't share it.
-- Show the top five matches and play the one tapped.
+- Show up to ten matches and play the one tapped.
 - Leave out tracks that Spotify marks as explicit. Always on, with no setting.
 
 **Done when:** typing a title finds and plays the song.

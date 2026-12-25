@@ -8,10 +8,11 @@ import android.text.{Editable, TextWatcher}
 import android.util.Log
 import android.view.{View, WindowManager}
 import android.view.inputmethod.{EditorInfo, InputMethodManager}
-import android.widget.{LinearLayout, TextView}
+import android.widget.{Button, LinearLayout, TextView}
 import java.util.concurrent.Executors
 import sbooxify.core.{
-  LyricsSearch, NowPlaying, Player, PlayerError, Sonos, SpotifyLogin, SpotifyPlayer, SpotifySearch, Track, Transport
+  LyricsSearch, NowPlaying, Player, PlayerError, Sonos, SpotifyLogin, SpotifyPlayer, SpotifySearch, Track, TrackId,
+  Transport
 }
 import scala.util.{Failure, Success, Try}
 
@@ -60,6 +61,7 @@ class MainActivity extends Activity:
 
   private lazy val eink = Eink(this)
   private lazy val song = eink.input("Write a song name")
+  private lazy val clear = eink.clear(clearText())
   private val lyrics = LyricsSearch()
 
   /** One for each screen, always showing the same. */
@@ -79,6 +81,7 @@ class MainActivity extends Activity:
   private var playing = false
   private lazy val results = eink.column()
   private lazy val message = eink.text(24)
+  /** What stops us from knowing what is playing, if anything. */
   private lazy val status = eink.text(24)
   private var writing: View = scala.compiletime.uninitialized
   private var visible = false
@@ -95,7 +98,8 @@ class MainActivity extends Activity:
       search()
       true
     song.addTextChangedListener(searchAfterWriting)
-    column.addView(song, eink.wide)
+    clear.setVisibility(View.GONE)
+    column.addView(eink.withClear(song, clear), eink.wide)
 
     val buttons = LinearLayout(this)
     buttons.addView(eink.button(R.drawable.ic_write, "Write")(startWriting()), eink.share(last = false))
@@ -149,6 +153,7 @@ class MainActivity extends Activity:
       show(message, "")
       show(status, "")
       offerPause(false)
+      mark(None)
       showPlace()
     if place == Place.Drums && !login.isLoggedIn then logIn()
     poll()
@@ -188,11 +193,16 @@ class MainActivity extends Activity:
 
   private def written = song.getText.toString.trim
 
+  /** Leaves the songs on offer, but drops a search that is under way. */
+  private def clearText(): Unit =
+    song.setText("")
+    searched = ""
+    show(message, "")
+
   /** Clears the last song and brings the keyboard back. */
   private def startWriting(): Unit =
-    song.setText("")
+    clearText()
     results.removeAllViews()
-    show(message, "")
     song.requestFocus()
     keyboard.showSoftInput(song, 0)
 
@@ -202,6 +212,7 @@ class MainActivity extends Activity:
     def beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int): Unit = ()
     def onTextChanged(s: CharSequence, start: Int, before: Int, count: Int): Unit = ()
     def afterTextChanged(s: Editable): Unit =
+      clear.setVisibility(if s.length > 0 then View.VISIBLE else View.GONE)
       ui.removeCallbacks(penRested)
       ui.postDelayed(penRested, SearchDelayMillis)
 
@@ -230,11 +241,25 @@ class MainActivity extends Activity:
     hideKeyboard()
     show(message, "")
     results.removeAllViews()
-    tracks.foreach: track =>
-      val choice = eink.choice(R.drawable.ic_play, track.title, track.artists.mkString(", ")):
+    val choices = tracks.map: track =>
+      eink.choice(R.drawable.ic_play, track.title, track.artists.mkString(", "), results.getWidth):
         command(s"Starting ${track.title}...")(_.play(track.id))
-      results.addView(choice, eink.wide)
+    offered = tracks.map(_.id).zip(choices)
+    offered.foreach((id, b) => if marked.contains(id) then eink.invert(b, on = true))
+    eink.tiles(choices).foreach(results.addView(_, eink.wide))
     Log.i(Tag, s"offered: ${tracks.map(_.title).mkString(" | ")}")
+
+  /** The songs on offer, and which one is playing. */
+  private var offered = List.empty[(TrackId, Button)]
+  private var marked = Option.empty[TrackId]
+
+  /** Only redraws on a change, to spare the e-ink screen. */
+  private def mark(track: Option[TrackId]): Unit =
+    if track != marked then
+      for (id, b) <- offered if marked.contains(id) || track.contains(id) do
+        eink.invert(b, on = track.contains(id))
+      marked = track
+      Log.i(Tag, s"playing: ${track.fold("nothing")(_.value)}")
 
   private def switchPlaying(): Unit =
     if playing then command("Pausing...")(_.pause())
@@ -285,11 +310,14 @@ class MainActivity extends Activity:
         result match
           case Success((now, at)) =>
             if singing then karaoke.update(now, at)
-            offerPause(now.transport == Transport.Playing || now.transport == Transport.Changing)
-            show(status, describe(now))
+            val active = now.transport == Transport.Playing || now.transport == Transport.Changing
+            offerPause(active)
+            mark(now.track.filter(_ => active))
+            show(status, "")
           case Failure(e) =>
             if !PlayerError.mayPass(e) then
               offerPause(false)
+              mark(None)
               if singing then karaoke.update(NowPlaying(Transport.Stopped), SystemClock.elapsedRealtime)
             show(status, PlayerError.explain(e))
         ui.removeCallbacks(pollAgain)
@@ -317,14 +345,6 @@ class MainActivity extends Activity:
       val result = Try(work)
       result.failed.foreach(e => Log.w(Tag, "Request failed", e))
       ui.post(() => done(result))
-
-  private def describe(now: NowPlaying): String =
-    val state = now.transport match
-      case Transport.Playing  => "Playing"
-      case Transport.Paused   => "Paused"
-      case Transport.Stopped  => "Stopped"
-      case Transport.Changing => "Loading"
-    (s"${place.label}: $state" :: now.title.toList ++ now.artist).mkString("\n")
 
   /** Only redraws on a change, to spare the e-ink screen. */
   private def show(view: TextView, text: String): Unit =

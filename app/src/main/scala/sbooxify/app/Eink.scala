@@ -3,16 +3,21 @@ package sbooxify.app
 import android.content.Context
 import android.graphics.{Canvas, Color, Paint, Typeface}
 import android.graphics.drawable.{Drawable, GradientDrawable}
-import android.text.{SpannableString, Spanned}
+import android.text.{SpannableString, Spanned, TextPaint, TextUtils}
 import android.text.style.{RelativeSizeSpan, ReplacementSpan, StyleSpan}
-import android.view.Gravity
+import android.util.TypedValue
+import android.view.{Gravity, View}
 import android.view.ViewGroup.{LayoutParams, MarginLayoutParams}
-import android.widget.{Button, EditText, LinearLayout, TextView}
+import android.widget.{Button, EditText, FrameLayout, ImageButton, LinearLayout, Space, TextView}
 
 /** Black on white, with outlines rather than shading, and nothing that animates. */
 class Eink(context: Context):
   private val Gap = 12
   private val IconSize = 52
+  private val IconGap = 28
+  private val ClearWidth = 112
+  private val Padding = 32
+  private val ButtonText = 24f
 
   private def outline(width: Int, fill: Int = Color.WHITE): GradientDrawable =
     val box = GradientDrawable()
@@ -22,7 +27,7 @@ class Eink(context: Context):
     box
 
   private def icon(id: Int): Drawable =
-    val d = context.getDrawable(id)
+    val d = context.getDrawable(id).mutate()
     d.setBounds(0, 0, IconSize, IconSize)
     d
 
@@ -50,7 +55,7 @@ class Eink(context: Context):
 
   def relabel(b: Button, iconId: Int, label: String, inverted: Boolean = false): Unit =
     val text = SpannableString(s"i  $label")
-    val image = icon(iconId).mutate()
+    val image = icon(iconId)
     if inverted then image.setTint(Color.WHITE)
     text.setSpan(Inline(image), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     b.setText(text)
@@ -59,23 +64,53 @@ class Eink(context: Context):
   /** One of a row of choices, filled in black when it is the chosen one. */
   def choose(b: Button, iconId: Int, label: String, chosen: Boolean): Unit =
     relabel(b, iconId, label, inverted = chosen)
-    b.setTextColor(if chosen then Color.WHITE else Color.BLACK)
-    b.setBackground(outline(3, if chosen then Color.BLACK else Color.WHITE))
-    b.setSelected(chosen)
+    invert(b, chosen)
+
+  /** White on black, to stand out. */
+  def invert(b: Button, on: Boolean): Unit =
+    val ink = if on then Color.WHITE else Color.BLACK
+    b.setTextColor(ink)
+    b.getCompoundDrawables.filter(_ != null).foreach(_.setTint(ink))
+    b.setBackground(outline(3, if on then Color.BLACK else Color.WHITE))
+    b.setSelected(on)
 
   private def plain(label: CharSequence)(onTap: => Unit): Button =
     val b = Button(context)
     b.setText(label)
-    b.setTextSize(24)
+    b.setTextSize(ButtonText)
     b.setTextColor(Color.BLACK)
     b.setBackground(outline(3))
     b.setStateListAnimator(null)
-    b.setPadding(32, 20, 32, 20)
+    b.setPadding(Padding, 20, Padding, 20)
     b.setOnClickListener(_ => onTap)
     b
 
-  /** A match to choose, with its title standing out from the artist. */
-  def choice(iconId: Int, title: String, detail: String)(onTap: => Unit): Button =
+  /** Tiles in rows of two, the best first. */
+  def tiles(buttons: List[Button]): List[LinearLayout] =
+    buttons.grouped(2).toList.map: pair =>
+      val row = LinearLayout(context)
+      // An odd one out still takes only half the width
+      val cells = if pair.size == 1 then pair :+ Space(context) else pair
+      cells.zipWithIndex.foreach: (cell, n) =>
+        val p = share(last = n == 1)
+        // All as tall as the tallest. If only some were, the row would ignore them
+        p.height = LayoutParams.MATCH_PARENT
+        row.addView(cell, p)
+      row
+
+  /** A match to choose, with its title standing out from the artist. Sized for a tile.
+    *
+    * @param width of the whole row
+    */
+  def choice(iconId: Int, fullTitle: String, fullDetail: String, width: Int)(onTap: => Unit): Button =
+    val room = (width - Gap) / 2f - 2 * Padding - IconSize - IconGap
+    val paint = TextPaint()
+    paint.setTextSize(TypedValue.applyDimension(
+      TypedValue.COMPLEX_UNIT_SP, ButtonText, context.getResources.getDisplayMetrics))
+    paint.setTypeface(Typeface.DEFAULT_BOLD)
+    // Two lines, less what is lost by breaking between words
+    val title = TextUtils.ellipsize(fullTitle, paint, room * 1.7f, TextUtils.TruncateAt.END).toString
+    val detail = TextUtils.ellipsize(fullDetail, paint, room, TextUtils.TruncateAt.END).toString
     val label = SpannableString(s"$title\n$detail")
     label.setSpan(StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     label.setSpan(
@@ -86,7 +121,7 @@ class Eink(context: Context):
     )
     val b = plain(label)(onTap)
     b.setCompoundDrawables(icon(iconId), null, null, null)
-    b.setCompoundDrawablePadding(28)
+    b.setCompoundDrawablePadding(IconGap)
     b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL)
     b
 
@@ -105,8 +140,23 @@ class Eink(context: Context):
     e.setTextSize(32)
     e.setSingleLine(true)
     e.setBackground(outline(5))
-    e.setPadding(32, 24, 32, 24)
+    e.setPadding(32, 24, ClearWidth, 24)
     e
+
+  /** An x for the end of a text box. */
+  def clear(onTap: => Unit): ImageButton =
+    val b = ImageButton(context)
+    b.setImageDrawable(icon(R.drawable.ic_clear))
+    b.setBackground(null)
+    b.setContentDescription("Clear")
+    b.setOnClickListener(_ => onTap)
+    b
+
+  def withClear(input: EditText, clear: View): FrameLayout =
+    val box = FrameLayout(context)
+    box.addView(input, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    box.addView(clear, FrameLayout.LayoutParams(ClearWidth, LayoutParams.MATCH_PARENT, Gravity.END))
+    box
 
   def column(): LinearLayout =
     val c = LinearLayout(context)

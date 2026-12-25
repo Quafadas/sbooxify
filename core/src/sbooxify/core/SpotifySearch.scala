@@ -17,7 +17,6 @@ class SpotifySearch(
     now: () => Long = () => System.currentTimeMillis
 ):
   private val MostSpotifyGives = 10
-  private val Shown = 5
 
   private case class Token(value: String, expires: Long)
   private var token: Option[Token] = None
@@ -32,13 +31,11 @@ class SpotifySearch(
       )
     )
     if found.status == 401 then token = None
-    val clean =
-      for
-        item <- json(found, "search")("tracks")("items").arr.toList
-        if !item("explicit").bool
-        id <- TrackId.parse(item("uri").str)
-      yield Track(id, item("name").str, item("artists").arr.toList.map(_("name").str))
-    clean.take(Shown)
+    for
+      item <- json(found, "search")("tracks")("items").arr.toList
+      if !item("explicit").bool
+      id <- TrackId.parse(item("uri").str)
+    yield Track(id, item("name").str, item("artists").arr.toList.map(_("name").str))
 
   private def currentToken(): String =
     token.filter(_.expires > now()).getOrElse(newToken()).value

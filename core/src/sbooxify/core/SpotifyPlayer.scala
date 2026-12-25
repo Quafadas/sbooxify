@@ -35,7 +35,13 @@ class SpotifyPlayer(login: SpotifyLogin, deviceName: String, send: Send = Http.s
           item.map(_("name").str),
           item.flatMap(_.obj.get("artists")).flatMap(_.arr.headOption).map(_("name").str),
           s("progress_ms").numOpt.map(ms => Position(ms.toLong, PositionWithin)),
-          item.map(i => (i("duration_ms").num / 1000).round.toInt)
+          item.map(i => (i("duration_ms").num / 1000).round.toInt),
+          // Spotify may swap in another copy of a track, and then says which one was asked for
+          item
+            .map(i => i.obj.get("linked_from").filterNot(_.isNull).getOrElse(i))
+            .flatMap(_.obj.get("uri"))
+            .flatMap(_.strOpt)
+            .flatMap(TrackId.parse)
         )
 
   private def isHere(d: ujson.Value): Boolean =
