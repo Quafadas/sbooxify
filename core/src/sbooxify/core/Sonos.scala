@@ -5,18 +5,6 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 import Xml.{children, elements, text}
 
-enum Transport:
-  case Playing, Paused, Stopped, Changing
-
-/** @param position in whole seconds, which is all a Sonos reports */
-case class NowPlaying(
-    transport: Transport,
-    title: Option[String],
-    artist: Option[String],
-    position: Option[Int] = None,
-    duration: Option[Int] = None
-)
-
 /** Controls one Sonos room over the home network.
   *
   * Not an official interface, but the one Sonos speakers have long offered.
@@ -24,7 +12,7 @@ case class NowPlaying(
   *
   * @param host the address of the speaker leading the room's group
   */
-class Sonos(val host: String, send: Send = Http.send):
+class Sonos(val host: String, send: Send = Http.send) extends Player:
   import Sonos.*
 
   /** Streams a track through the Spotify account linked in the Sonos app.
@@ -41,7 +29,6 @@ class Sonos(val host: String, send: Send = Http.send):
 
   def pause(): Unit = avTransport("Pause")
 
-  /** Carries on with whatever is loaded. */
   def resume(): Unit = avTransport("Play", "Speed" -> "1")
 
   def nowPlaying(): NowPlaying =
@@ -56,7 +43,7 @@ class Sonos(val host: String, send: Send = Http.send):
       transport,
       track.flatMap(_.text("dc:title")),
       track.flatMap(_.text("dc:creator")),
-      info.text("RelTime").flatMap(seconds),
+      info.text("RelTime").flatMap(seconds).map(s => Position(s * 1000L, within = 1000)),
       info.text("TrackDuration").flatMap(seconds)
     )
 

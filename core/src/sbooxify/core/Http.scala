@@ -6,8 +6,13 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 case class Response(status: Int, body: String)
 
-/** A GET, or a POST if there is a body. */
-case class Request(url: String, headers: Map[String, String], body: Option[String] = None)
+/** A GET, or a POST if there is a body, unless it says otherwise. */
+case class Request(
+    url: String,
+    headers: Map[String, String],
+    body: Option[String] = None,
+    method: Option[String] = None
+)
 
 /** A function type so that tests can stand in for the network. */
 type Send = Request => Response
@@ -22,7 +27,7 @@ object Http:
       c.setReadTimeout(TimeoutMillis)
       request.headers.foreach((k, v) => c.setRequestProperty(k, v))
       request.body.foreach: body =>
-        c.setRequestMethod("POST")
+        c.setRequestMethod(request.method.getOrElse("POST"))
         c.setDoOutput(true)
         val out = c.getOutputStream
         try out.write(body.getBytes(UTF_8))

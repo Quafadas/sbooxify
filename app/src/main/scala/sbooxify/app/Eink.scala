@@ -14,9 +14,9 @@ class Eink(context: Context):
   private val Gap = 12
   private val IconSize = 52
 
-  private def outline(width: Int): GradientDrawable =
+  private def outline(width: Int, fill: Int = Color.WHITE): GradientDrawable =
     val box = GradientDrawable()
-    box.setColor(Color.WHITE)
+    box.setColor(fill)
     box.setStroke(width, Color.BLACK)
     box.setCornerRadius(12)
     box
@@ -48,11 +48,20 @@ class Eink(context: Context):
     relabel(b, iconId, label)
     b
 
-  def relabel(b: Button, iconId: Int, label: String): Unit =
+  def relabel(b: Button, iconId: Int, label: String, inverted: Boolean = false): Unit =
     val text = SpannableString(s"i  $label")
-    text.setSpan(Inline(icon(iconId)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    val image = icon(iconId).mutate()
+    if inverted then image.setTint(Color.WHITE)
+    text.setSpan(Inline(image), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     b.setText(text)
     b.setContentDescription(label)
+
+  /** One of a row of choices, filled in black when it is the chosen one. */
+  def choose(b: Button, iconId: Int, label: String, chosen: Boolean): Unit =
+    relabel(b, iconId, label, inverted = chosen)
+    b.setTextColor(if chosen then Color.WHITE else Color.BLACK)
+    b.setBackground(outline(3, if chosen then Color.BLACK else Color.WHITE))
+    b.setSelected(chosen)
 
   private def plain(label: CharSequence)(onTap: => Unit): Button =
     val b = Button(context)

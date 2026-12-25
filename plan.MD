@@ -39,6 +39,8 @@ This was the first design. It worked, but:
 A device marked `is_restricted` accepts no Web API commands, and Sonos speakers
 are reported to be restricted. Not tested here.
 
+The drum kit does use it, as the Spotify app on the tablet isn't restricted.
+
 ## What we have proven
 
 Tested on 25 December 2026:
@@ -89,7 +91,20 @@ This interface isn't officially supported by Sonos, so an update could break it.
 - Google's ML Kit was the other option. It adds about 16 MB and a writing screen
   to build, but would work without BOOX's keyboard.
 
-### 5. Daily use
+### 5. Drum kit: done
+
+- The TD-17 plays what the tablet sends over Bluetooth, so the Spotify app on the
+  tablet has to play the music.
+- The Web API makes it play an exact track while it stays in the background. That
+  needs one login, kept on the tablet.
+- Spotify must be running. If not, the app opens it, which takes about 6 seconds,
+  and comes back. Starting only its background service was not enough.
+- Nothing plays unless the kit is connected, or it would come out of the tablet.
+- Spotify reports a position 0.2 to 0.9 seconds ahead of the tablet, so the words
+  move on by a fixed offset. Reading the position on the tablet is exact, but
+  needs notification access, which isn't worth it.
+
+### 6. Daily use
 
 - Large targets, high contrast, no animation.
 - Say plainly what went wrong: no Wi-Fi, speaker not found, song not found.

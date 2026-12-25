@@ -32,13 +32,13 @@ class LyricsSuite extends munit.FunSuite:
   test("the clock narrows whole seconds down"):
     // A song that started at 10 000, read at moments that round differently
     val start = 10000L
-    val clock = List(13900L, 15200L, 16500L, 17050L).foldLeft(PlayClock.from(3, 13900)): (c, now) =>
-      c.heard(((now - start) / 1000).toInt, now)
+    val clock = List(13900L, 15200L, 16500L, 17050L).foldLeft(PlayClock.from(Position(3000, 1000), 13900)): (c, now) =>
+      c.heard(Position((now - start) / 1000 * 1000, 1000), now)
     assert(math.abs(clock.positionAt(20000) - 10000) <= 80, clock.toString)
 
   test("the clock starts again after a skip"):
-    val clock = PlayClock.from(3, 13000).heard(60, 14000)
-    assertEquals(clock, PlayClock.from(60, 14000))
+    val clock = PlayClock.from(Position(3000, 1000), 13000).heard(Position(60000, 1000), 14000)
+    assertEquals(clock, PlayClock.from(Position(60000, 1000), 14000))
 
   private def song(duration: Double, lyrics: String) =
     s"""{"duration":$duration,"syncedLyrics":$lyrics}"""

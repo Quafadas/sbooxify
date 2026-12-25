@@ -3,21 +3,32 @@ package sbooxify.app
 import android.app.Activity
 import android.graphics.Color
 import android.os.{Bundle, Handler, Looper, SystemClock}
+import android.provider.Settings
 import android.text.{Editable, TextWatcher}
 import android.util.Log
 import android.view.{View, WindowManager}
 import android.view.inputmethod.{EditorInfo, InputMethodManager}
 import android.widget.{LinearLayout, TextView}
 import java.util.concurrent.Executors
-import sbooxify.core.{LyricsSearch, NowPlaying, PlayerError, Sonos, SpotifySearch, Track, Transport}
+import sbooxify.core.{
+  LyricsSearch, NowPlaying, Player, PlayerError, Sonos, SpotifyLogin, SpotifyPlayer, SpotifySearch, Track, Transport
+}
 import scala.util.{Failure, Success, Try}
+
+/** Where songs play.
+  *
+  * @param leadMillis how early the words move on, as the screen is slow. Negative for the
+  *   drums: Bluetooth lags, and Spotify says it is further on than it is
+  */
+enum Place(val label: String, val icon: Int, val leadMillis: Long):
+  case LivingRoom extends Place("Living Room", R.drawable.ic_speaker, 400)
+  case Drums extends Place("Drums", R.drawable.ic_headphones, -300)
 
 class MainActivity extends Activity:
   private val Tag = "sbooxify"
-  private val Room = "Living Room"
   private val PollMillis = 2000L
 
-  /** Out of step with whole seconds, which is how karaoke finds its place. */
+  /** Out of step with whole seconds, which is how karaoke finds its place on a Sonos. */
   private val KaraokePollMillis = 1300L
 
   /** How long to keep trying while Wi-Fi comes back after sleep. */
@@ -36,6 +47,17 @@ class MainActivity extends Activity:
   private var speaker: Option[Sonos] = None
   private val spotify = SpotifySearch(BuildConfig.SPOTIFY_CLIENT_ID, BuildConfig.SPOTIFY_CLIENT_SECRET)
 
+  private lazy val login = SpotifyLogin(BuildConfig.SPOTIFY_CLIENT_ID, Saved(this, "refreshToken"))
+  private lazy val browser = Login(this, login)
+  private lazy val drums =
+    // The name Spotify gives this tablet
+    val name = Settings.Secure.getString(getContentResolver, "bluetooth_name")
+    Drums(this, SpotifyPlayer(login, name))
+
+  private lazy val savedPlace = Saved(this, "place")
+  private var place = Place.LivingRoom
+  private lazy val places = Place.values.toList.map(p => p -> eink.button(p.icon, p.label)(choose(p)))
+
   private lazy val eink = Eink(this)
   private lazy val song = eink.input("Write a song name")
   private val lyrics = LyricsSearch()
@@ -46,6 +68,7 @@ class MainActivity extends Activity:
     this,
     eink,
     List(eink.button(R.drawable.ic_back, "Back")(stopSinging()), playPause(1)),
+    place.leadMillis,
     (now, done) =>
       background(lyrics.find(now.title.getOrElse(""), now.artist.getOrElse(""), now.duration.getOrElse(0))):
         case Success(Some(words)) => done(Right(words))
@@ -81,6 +104,12 @@ class MainActivity extends Activity:
     buttons.addView(eink.button(R.drawable.ic_sing, "Sing")(startSinging()), eink.share(last = true))
     column.addView(buttons, eink.wide)
 
+    val rooms = LinearLayout(this)
+    places.foreach((p, b) => rooms.addView(b, eink.share(last = p == places.last._1)))
+    column.addView(rooms, eink.wide)
+    savedPlace.read().flatMap(s => Place.values.find(_.toString == s)).foreach(place = _)
+    showPlace()
+
     List(results, message, status).foreach(column.addView(_, eink.wide))
     writing = column
     setContentView(writing)
@@ -106,8 +135,34 @@ class MainActivity extends Activity:
     super.onPause()
 
   override def onDestroy(): Unit =
+    browser.cancel()
     network.shutdown()
     super.onDestroy()
+
+  /** Leaves whatever is playing in the other place alone. */
+  private def choose(chosen: Place): Unit =
+    if chosen != place then
+      place = chosen
+      savedPlace.write(Some(place.toString))
+      // Drops a command still waiting for the other place
+      latest += 1
+      show(message, "")
+      show(status, "")
+      offerPause(false)
+      showPlace()
+    if place == Place.Drums && !login.isLoggedIn then logIn()
+    poll()
+
+  private def showPlace(): Unit =
+    places.foreach((p, b) => eink.choose(b, p.icon, p.label, chosen = p == place))
+
+  private def logIn(): Unit =
+    hideKeyboard()
+    show(message, "Log in to Spotify in the browser, then come back here")
+    browser.start: result =>
+      ui.post: () =>
+        show(message, result.fold(PlayerError.explain, _ => "Logged in to Spotify"))
+        if visible then poll()
 
   private def startSinging(): Unit =
     singing = true
@@ -196,7 +251,7 @@ class MainActivity extends Activity:
   /** A newer command replaces one still waiting for Wi-Fi. */
   private var latest = 0
 
-  private def command(progress: String)(action: Sonos => Unit): Unit =
+  private def command(progress: String)(action: Player => Unit): Unit =
     latest += 1
     val mine = latest
     show(message, progress)
@@ -223,28 +278,38 @@ class MainActivity extends Activity:
   private val pollAgain: Runnable = () => poll()
 
   private def poll(): Unit =
+    val asked = place
     ask(s => (s.nowPlaying(), SystemClock.elapsedRealtime)): result =>
-      result.foreach: (now, at) =>
-        if singing then karaoke.update(now, at)
-        offerPause(now.transport == Transport.Playing || now.transport == Transport.Changing)
-      show(
-        status,
+      // Choosing another place starts its own polling
+      if asked == place then
         result match
-          case Success((now, _)) => describe(now)
-          case Failure(e)        => PlayerError.explain(e)
-      )
-      ui.removeCallbacks(pollAgain)
-      if visible then ui.postDelayed(pollAgain, if singing then KaraokePollMillis else PollMillis)
+          case Success((now, at)) =>
+            if singing then karaoke.update(now, at)
+            offerPause(now.transport == Transport.Playing || now.transport == Transport.Changing)
+            show(status, describe(now))
+          case Failure(e) =>
+            if !PlayerError.mayPass(e) then
+              offerPause(false)
+              if singing then karaoke.update(NowPlaying(Transport.Stopped), SystemClock.elapsedRealtime)
+            show(status, PlayerError.explain(e))
+        ui.removeCallbacks(pollAgain)
+        if visible then ui.postDelayed(pollAgain, if singing then KaraokePollMillis else PollMillis)
+
+  private def ask[A](action: Player => A)(done: Try[A] => Unit): Unit =
+    val where = place
+    background(
+      where match
+        case Place.LivingRoom => onSonos(action)
+        case Place.Drums      => action(drums)
+    )(done)
 
   /** A failure forgets the speaker, in case its address or group has changed. */
-  private def ask[A](action: Sonos => A)(done: Try[A] => Unit): Unit =
-    background {
-      val s = speaker.getOrElse(Sonos.find(Room))
-      speaker = None
-      val result = action(s)
-      speaker = Some(s)
-      result
-    }(done)
+  private def onSonos[A](action: Player => A): A =
+    val s = speaker.getOrElse(Sonos.find(Place.LivingRoom.label))
+    speaker = None
+    val result = action(s)
+    speaker = Some(s)
+    result
 
   /** Runs on the network thread, then hands the result to the screen. */
   private def background[A](work: => A)(done: Try[A] => Unit): Unit =
@@ -259,7 +324,7 @@ class MainActivity extends Activity:
       case Transport.Paused   => "Paused"
       case Transport.Stopped  => "Stopped"
       case Transport.Changing => "Loading"
-    (s"$Room: $state" :: now.title.toList ++ now.artist).mkString("\n")
+    (s"${place.label}: $state" :: now.title.toList ++ now.artist).mkString("\n")
 
   /** Only redraws on a change, to spare the e-ink screen. */
   private def show(view: TextView, text: String): Unit =

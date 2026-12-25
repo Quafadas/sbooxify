@@ -77,7 +77,7 @@ class SonosSuite extends munit.FunSuite:
     )
     assertEquals(
       Sonos("speaker", fake.send).nowPlaying(),
-      NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"), Some(63), Some(3759))
+      NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"), Some(Position(63000, 1000)), Some(3759))
     )
 
   test("copes with nothing loaded"):

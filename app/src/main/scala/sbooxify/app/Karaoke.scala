@@ -10,16 +10,16 @@ import sbooxify.core.{Lyrics, NowPlaying, PlayClock, Transport}
 /** Shows the words as they are sung. A highlight moves down a still page, since
   * scrolling smears on e-ink.
   *
+  * @param leadMillis how early to move on, as the screen takes a moment to change
   * @param findLyrics looks up a song, and calls back with its lyrics or a message
   */
 class Karaoke(
     activity: Activity,
     eink: Eink,
     controls: List[View],
+    leadMillis: => Long,
     findLyrics: (NowPlaying, Either[String, Lyrics] => Unit) => Unit
 ):
-  /** The screen takes a moment to change, so move on slightly early. */
-  private val LeadMillis = 400L
   private val TickMillis = 100L
 
   private val ui = Handler(Looper.getMainLooper)
@@ -81,7 +81,7 @@ class Karaoke(
 
   private val tick: Runnable = () =>
     for l <- lyrics; c <- clock do
-      val line = l.indexAt(c.positionAt(SystemClock.elapsedRealtime) + LeadMillis)
+      val line = l.indexAt(c.positionAt(SystemClock.elapsedRealtime) + leadMillis)
       if l.page(line) != shownPage then turnTo(l.page(line))
       if line != shownLine then
         highlight(shownLine, on = false)
