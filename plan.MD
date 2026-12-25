@@ -22,7 +22,7 @@ the tablet.
 
 ### Why not play through the Spotify app?
 
-This was the first design, and it's what the code does today. It works, but:
+This was the first design. It worked, but:
 
 - Spotify lets another app play, pause and read the status, but silently
   ignores requests to choose a song in the background. Its app has to come to
@@ -47,13 +47,14 @@ Tested on 25 December 2026:
 |---|---|
 | Scala 3.7.3, built with Mill 1.4.2, runs on the tablet | App opens in under a second on Android 11 |
 | The Sonos plays a Spotify track sent straight to it | Playing within about 3 seconds, queue untouched |
+| The same works from our app on the tablet | About 2 seconds from Play to music |
+| Search needs only a client ID and secret, no user login | "yelow submarin" finds the right song |
 | The Spotify app can start a song by name | Search intent, including from a cold start |
 | `adb shell cmd media_session dispatch pause` probably crashes Spotify | Crash log at the same time; pausing from our app is fine |
 
 Not tested yet:
 
-- [ ] Search with only a client ID and secret, without a user login
-- [ ] Sonos control from the tablet (so far only from a Mac)
+- [ ] Playing straight after waking, when Wi-Fi takes a moment to return
 - [ ] Handwriting recognition on real writing
 - [ ] Pen responsiveness in our own app
 
@@ -61,13 +62,12 @@ Not tested yet:
 
 ### 1. Scala on the tablet: done
 
-### 2. Play on the Sonos
+### 2. Play on the Sonos: done
 
 - Find the speaker by name on the network, rather than fixing its address.
 - Call its AVTransport service on port 1400: `SetAVTransportURI`, then `Play`.
 - Read the Spotify service details from the Sonos where possible.
 - Show title, artist and playing state, with Pause.
-- Remove the Spotify app code, notification access and overlay permission.
 
 This interface isn't officially supported by Sonos, so an update could break it.
 
@@ -103,7 +103,9 @@ This interface isn't officially supported by Sonos, so an update could break it.
   Android only has from API 33. The tablet is on API 30.
 - **Plain Android views**, not Jetpack Compose, which needs a Kotlin compiler
   plugin.
-- **`core` has no Android imports**, so its logic is tested on the JVM.
+- **`core` has no Android imports**, so its logic is tested on the JVM. It can
+  still call Java methods that Android 11 lacks, such as
+  `InputStream.readAllBytes`, so try new code on the tablet too.
 
 ## Root (later, separate track)
 
