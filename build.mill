@@ -18,6 +18,8 @@ object core extends ScalaModule {
   // Bytecode Android's D8 can always read, whichever JDK runs the build
   def scalacOptions = Seq("-java-output-version", "11", "-deprecation", "-Wunused:all")
 
+  def mvnDeps = Seq(mvn"com.lihaoyi::ujson:4.1.0")
+
   object test extends ScalaTests, TestModule.Munit {
     def munitVersion = "1.1.1"
   }
@@ -34,4 +36,23 @@ object app extends AndroidAppScalaModule {
   def androidCompileSdk = 35
   def androidApplicationId = "sbooxify.app"
   def androidApplicationNamespace = "sbooxify.app"
+
+  /** Not in git. Holds clientId and clientSecret from Spotify's developer site. */
+  def spotifyProperties = Task.Source(mill.api.BuildCtx.workspaceRoot / "spotify.properties")
+
+  /** The credentials end up readable inside the APK, so don't share it. */
+  override def androidBuildConfigMembers = Task {
+    val file = spotifyProperties().path
+    val properties = java.util.Properties()
+    if (os.exists(file)) properties.load(java.io.StringReader(os.read(file)))
+    def member(name: String, key: String) = {
+      val value = properties.getProperty(key, "").trim
+      if (!value.matches("[A-Za-z0-9]*")) Task.fail(s"$key in spotify.properties looks wrong")
+      s"""String $name = "$value""""
+    }
+    super.androidBuildConfigMembers() ++ Seq(
+      member("SPOTIFY_CLIENT_ID", "clientId"),
+      member("SPOTIFY_CLIENT_SECRET", "clientSecret")
+    )
+  }
 }

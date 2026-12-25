@@ -3,7 +3,8 @@
     <!-- Sonos speakers only speak plain HTTP on the home network -->
     <application android:label="@string/app_name" android:theme="@android:style/Theme.Light.NoTitleBar"
                  android:usesCleartextTraffic="true">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+                  android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

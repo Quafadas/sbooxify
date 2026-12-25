@@ -1,12 +1,9 @@
 package sbooxify.core
 
-import java.io.IOException
 import java.net.{DatagramPacket, DatagramSocket, InetAddress, SocketTimeoutException, URI}
 import java.nio.charset.StandardCharsets.UTF_8
 
 import Xml.{children, elements, text}
-
-class SonosError(message: String) extends Exception(message)
 
 enum Transport:
   case Playing, Paused, Stopped, Changing
@@ -16,11 +13,11 @@ case class NowPlaying(transport: Transport, title: Option[String], artist: Optio
 /** Controls one Sonos room over the home network.
   *
   * Not an official interface, but the one Sonos speakers have long offered.
-  * Every call blocks, and throws [[SonosError]] or `IOException`.
+  * Every call blocks, and throws [[PlayerError]] or `IOException`.
   *
   * @param host the address of the speaker leading the room's group
   */
-class Sonos(val host: String, post: Post = Http.post):
+class Sonos(val host: String, send: Send = Http.send):
   import Sonos.*
 
   /** Streams a track through the Spotify account linked in the Sonos app.
@@ -53,10 +50,10 @@ class Sonos(val host: String, post: Post = Http.post):
   private def inRoom(room: String): Sonos =
     val state = call("/ZoneGroupTopology/Control", "ZoneGroupTopology", "GetZoneGroupState")
       .text("ZoneGroupState")
-      .getOrElse(throw SonosError("The Sonos did not list its rooms"))
+      .getOrElse(throw PlayerError("The Sonos did not list its rooms"))
     leaderOf(room, state) match
-      case Some(leader) => Sonos(leader, post)
-      case None         => throw SonosError(s"No Sonos room called $room")
+      case Some(leader) => Sonos(leader, send)
+      case None         => throw PlayerError(s"No Sonos room called $room")
 
   /** Spotify's number among the Sonos's music services. */
   private lazy val spotifyService: Int =
@@ -66,7 +63,7 @@ class Sonos(val host: String, post: Post = Http.post):
       .flatMap(Xml.parse(_).elements("Service"))
       .find(_.getAttribute("Name") == "Spotify")
       .flatMap(_.getAttribute("Id").toIntOption)
-      .getOrElse(throw SonosError("The Sonos does not offer Spotify"))
+      .getOrElse(throw PlayerError("The Sonos does not offer Spotify"))
 
   private def avTransport(action: String, args: (String, String)*) =
     call(
@@ -79,25 +76,25 @@ class Sonos(val host: String, post: Post = Http.post):
   private def call(path: String, service: String, action: String, args: (String, String)*) =
     val urn = s"urn:schemas-upnp-org:service:$service:1"
     val fields = args.map((k, v) => s"<$k>${Xml.escape(v)}</$k>").mkString
-    val response = post(
+    val response = send(Request(
       s"http://$host:$Port$path",
       Map("Content-Type" -> "text/xml; charset=\"utf-8\"", "SOAPACTION" -> s"\"$urn#$action\""),
-      s"""<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" """ +
+      Some(s"""<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" """ +
         s"""s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>""" +
-        s"""<u:$action xmlns:u="$urn">$fields</u:$action></s:Body></s:Envelope>"""
-    )
+        s"""<u:$action xmlns:u="$urn">$fields</u:$action></s:Body></s:Envelope>""")
+    ))
     if response.status == 200 then Xml.parse(response.body)
     else
       val code = "<errorCode>(\\d+)</errorCode>".r.findFirstMatchIn(response.body).map(_.group(1))
-      throw SonosError(s"Sonos refused $action (${code.getOrElse(s"HTTP ${response.status}")})")
+      throw PlayerError(s"Sonos refused $action (${code.getOrElse(s"HTTP ${response.status}")})")
 
 object Sonos:
   private val Port = 1400
 
   /** Finds a room by the name it has in the Sonos app. */
-  def find(room: String, post: Post = Http.post): Sonos =
-    val speaker = discover().getOrElse(throw SonosError("No Sonos found on this network"))
-    Sonos(speaker, post).inRoom(room)
+  def find(room: String, send: Send = Http.send): Sonos =
+    val speaker = discover().getOrElse(throw PlayerError("No Sonos found on this network"))
+    Sonos(speaker, send).inRoom(room)
 
   private[core] def leaderOf(room: String, zoneGroupState: String): Option[String] =
     val hosts =
@@ -158,9 +155,3 @@ object Sonos:
       """<dc:title>Spotify</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class>""" +
       """<desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">""" +
       s"""SA_RINCON${account}_X_#Svc$account-0-Token</desc></item></DIDL-Lite>"""
-
-  /** A message fit for the screen. */
-  def explain(problem: Throwable): String = problem match
-    case e: SonosError  => e.getMessage
-    case _: IOException => "Can't reach the Sonos. Is Wi-Fi on?"
-    case e              => s"Unexpected problem: $e"

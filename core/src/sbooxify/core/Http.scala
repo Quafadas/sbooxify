@@ -6,23 +6,27 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 case class Response(status: Int, body: String)
 
-/** Sends a POST. A function type so that tests can stand in for the network. */
-type Post = (url: String, headers: Map[String, String], body: String) => Response
+/** A GET, or a POST if there is a body. */
+case class Request(url: String, headers: Map[String, String], body: Option[String] = None)
+
+/** A function type so that tests can stand in for the network. */
+type Send = Request => Response
 
 object Http:
   private val TimeoutMillis = 5000
 
-  val post: Post = (url, headers, body) =>
-    val c = URI(url).toURL.openConnection.asInstanceOf[HttpURLConnection]
+  val send: Send = request =>
+    val c = URI(request.url).toURL.openConnection.asInstanceOf[HttpURLConnection]
     try
       c.setConnectTimeout(TimeoutMillis)
       c.setReadTimeout(TimeoutMillis)
-      c.setRequestMethod("POST")
-      c.setDoOutput(true)
-      headers.foreach((k, v) => c.setRequestProperty(k, v))
-      val out = c.getOutputStream
-      try out.write(body.getBytes(UTF_8))
-      finally out.close()
+      request.headers.foreach((k, v) => c.setRequestProperty(k, v))
+      request.body.foreach: body =>
+        c.setRequestMethod("POST")
+        c.setDoOutput(true)
+        val out = c.getOutputStream
+        try out.write(body.getBytes(UTF_8))
+        finally out.close()
       val status = c.getResponseCode
       Response(status, read(if status < 400 then c.getInputStream else c.getErrorStream))
     finally c.disconnect()

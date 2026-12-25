@@ -73,7 +73,7 @@ This interface isn't officially supported by Sonos, so an update could break it.
 
 **Done when:** a button on the tablet plays a fixed track on the Sonos.
 
-### 3. Search
+### 3. Search: done
 
 - Read the client ID and secret from `spotify.properties`, which git ignores.
 - They end up inside the APK, so don't share it.

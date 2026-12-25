@@ -13,9 +13,9 @@ class SonosSuite extends munit.FunSuite:
   /** A Sonos that records what it is asked, and answers by action name. */
   private class Fake(answers: Map[String, Response]):
     val asked = ListBuffer.empty[(String, String, String)]
-    val post: Post = (url, headers, body) =>
-      val action = headers("SOAPACTION").stripSuffix("\"").split('#').last
-      asked += ((action, url, body))
+    val send: Send = request =>
+      val action = request.headers("SOAPACTION").stripSuffix("\"").split('#').last
+      asked += ((action, request.url, request.body.getOrElse("")))
       answers.getOrElse(action, reply())
     def actions = asked.map(_._1).toList
 
@@ -37,7 +37,7 @@ class SonosSuite extends munit.FunSuite:
 
   test("plays a track without touching the queue"):
     val fake = Fake(Map(services))
-    Sonos("speaker", fake.post).play(song)
+    Sonos("speaker", fake.send).play(song)
     assertEquals(fake.actions, List("ListAvailableServices", "SetAVTransportURI", "Play"))
     val (_, url, body) = fake.asked(1)
     assertEquals(url, "http://speaker:1400/MediaRenderer/AVTransport/Control")
@@ -54,7 +54,7 @@ class SonosSuite extends munit.FunSuite:
 
   test("says so when Spotify is missing, and plays nothing"):
     val fake = Fake(Map("ListAvailableServices" -> reply("AvailableServiceDescriptorList" -> "<Services/>")))
-    val e = intercept[SonosError](Sonos("speaker", fake.post).play(song))
+    val e = intercept[PlayerError](Sonos("speaker", fake.send).play(song))
     assertEquals(e.getMessage, "The Sonos does not offer Spotify")
     assertEquals(fake.actions, List("ListAvailableServices"))
 
@@ -69,7 +69,7 @@ class SonosSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      Sonos("speaker", fake.post).nowPlaying(),
+      Sonos("speaker", fake.send).nowPlaying(),
       NowPlaying(Transport.Playing, Some("Rock & Roll"), Some("Someone"))
     )
 
@@ -80,11 +80,11 @@ class SonosSuite extends munit.FunSuite:
         "GetPositionInfo" -> reply("TrackMetaData" -> "NOT_IMPLEMENTED")
       )
     )
-    assertEquals(Sonos("speaker", fake.post).nowPlaying(), NowPlaying(Transport.Stopped, None, None))
+    assertEquals(Sonos("speaker", fake.send).nowPlaying(), NowPlaying(Transport.Stopped, None, None))
 
   test("reports a refusal with the Sonos's error code"):
     val fake = Fake(Map("Pause" -> Response(500, "<UPnPError><errorCode>701</errorCode></UPnPError>")))
-    val e = intercept[SonosError](Sonos("speaker", fake.post).pause())
+    val e = intercept[PlayerError](Sonos("speaker", fake.send).pause())
     assertEquals(e.getMessage, "Sonos refused Pause (701)")
 
   test("finds the leader of the room's group"):

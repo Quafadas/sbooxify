@@ -3,9 +3,10 @@ package sbooxify.app
 import android.app.Activity
 import android.os.{Bundle, Handler, Looper}
 import android.util.Log
+import android.view.inputmethod.{EditorInfo, InputMethodManager}
 import android.widget.{Button, EditText, LinearLayout, TextView}
 import java.util.concurrent.Executors
-import sbooxify.core.{NowPlaying, Sonos, TrackId, Transport}
+import sbooxify.core.{NowPlaying, PlayerError, Sonos, SpotifySearch, Track, Transport}
 import scala.util.{Failure, Success, Try}
 
 class MainActivity extends Activity:
@@ -15,13 +16,15 @@ class MainActivity extends Activity:
 
   private val ui = Handler(Looper.getMainLooper)
 
-  /** One thread, so that requests to the Sonos happen in the order asked for. */
+  /** One thread, so that requests happen in the order asked for. */
   private val network = Executors.newSingleThreadExecutor()
 
   /** Only touched from the network thread. */
   private var speaker: Option[Sonos] = None
+  private val spotify = SpotifySearch(BuildConfig.SPOTIFY_CLIENT_ID, BuildConfig.SPOTIFY_CLIENT_SECRET)
 
   private lazy val song = EditText(this)
+  private lazy val results = LinearLayout(this)
   private lazy val message = TextView(this)
   private lazy val status = TextView(this)
   private var visible = false
@@ -32,12 +35,17 @@ class MainActivity extends Activity:
     column.setOrientation(LinearLayout.VERTICAL)
     column.setPadding(48, 48, 48, 48)
 
-    song.setHint("Spotify track link")
+    song.setHint("Song name")
     song.setSingleLine(true)
-    song.setText("https://open.spotify.com/track/1tdltVUBkiBCW1C3yB4zyD")
-    song.setTextSize(20)
+    song.setTextSize(28)
+    song.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI)
+    song.setOnEditorActionListener: (_, _, _) =>
+      search()
+      true
     column.addView(song)
-    column.addView(button("Play")(play()))
+    column.addView(button("Search")(search()))
+    results.setOrientation(LinearLayout.VERTICAL)
+    column.addView(results)
     column.addView(button("Pause")(command("Pausing...")(_.pause())))
     List(message, status).foreach: view =>
       view.setTextSize(24)
@@ -66,15 +74,31 @@ class MainActivity extends Activity:
     b.setOnClickListener(_ => onTap)
     b
 
-  private def play(): Unit = TrackId.parse(song.getText.toString) match
-    case Some(track) => command("Starting...")(_.play(track))
-    case None        => show(message, "That isn't a Spotify track link")
+  private def search(): Unit =
+    val text = song.getText.toString.trim
+    if text.nonEmpty then
+      getSystemService(classOf[InputMethodManager])
+        .hideSoftInputFromWindow(song.getWindowToken, 0)
+      results.removeAllViews()
+      show(message, "Searching...")
+      background(spotify.tracks(text)):
+        case Success(Nil)    => show(message, s"Nothing found for: $text")
+        case Success(tracks) => offer(tracks)
+        case Failure(e)      => show(message, PlayerError.explain(e))
+
+  private def offer(tracks: List[Track]): Unit =
+    show(message, "")
+    results.removeAllViews()
+    tracks.foreach: track =>
+      val label = s"${track.title}\n${track.artists.mkString(", ")}"
+      results.addView(button(label)(command(s"Starting ${track.title}...")(_.play(track.id))))
+    Log.i(Tag, s"offered: ${tracks.map(_.title).mkString(" | ")}")
 
   private def command(progress: String)(action: Sonos => Unit): Unit =
     show(message, progress)
     ask(action):
       case Success(_) => show(message, "")
-      case Failure(e) => show(message, Sonos.explain(e))
+      case Failure(e) => show(message, PlayerError.explain(e))
 
   private val pollAgain: Runnable = () => poll()
 
@@ -84,23 +108,26 @@ class MainActivity extends Activity:
         status,
         result match
           case Success(now) => describe(now)
-          case Failure(e)   => Sonos.explain(e)
+          case Failure(e)   => PlayerError.explain(e)
       )
       ui.removeCallbacks(pollAgain)
       if visible then ui.postDelayed(pollAgain, PollMillis)
 
-  /** Runs on the network thread, then hands the result to the screen. A failure
-    * forgets the speaker, in case its address or group has changed.
-    */
+  /** A failure forgets the speaker, in case its address or group has changed. */
   private def ask[A](action: Sonos => A)(done: Try[A] => Unit): Unit =
+    background {
+      val s = speaker.getOrElse(Sonos.find(Room))
+      speaker = None
+      val result = action(s)
+      speaker = Some(s)
+      result
+    }(done)
+
+  /** Runs on the network thread, then hands the result to the screen. */
+  private def background[A](work: => A)(done: Try[A] => Unit): Unit =
     network.execute: () =>
-      val result = Try:
-        val s = speaker.getOrElse(Sonos.find(Room))
-        speaker = Some(s)
-        action(s)
-      result.failed.foreach: e =>
-        Log.w(Tag, "Sonos request failed", e)
-        speaker = None
+      val result = Try(work)
+      result.failed.foreach(e => Log.w(Tag, "Request failed", e))
       ui.post(() => done(result))
 
   private def describe(now: NowPlaying): String =
