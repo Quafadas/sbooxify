@@ -3,6 +3,7 @@
     <!-- Sonos speakers only speak plain HTTP on the home network -->
     <!-- Returns to our screen after opening Spotify -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.REORDER_TASKS"/>
     <queries>
         <package android:name="com.spotify.music"/>
     </queries>
@@ -15,6 +16,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Can be the home screen, which opens when the tablet starts -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
     </application>

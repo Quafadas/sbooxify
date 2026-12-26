@@ -1,7 +1,6 @@
 package sbooxify.app
 
-import android.app.Activity
-import android.content.Intent
+import android.app.{Activity, ActivityManager}
 import android.media.{AudioDeviceInfo, AudioManager}
 import android.os.SystemClock
 import android.util.Log
@@ -52,9 +51,8 @@ class Drums(activity: Activity, spotify: Player) extends Player:
     def comeBack(): Unit =
       if !returned then
         returned = true
-        activity.startActivity(
-          Intent(activity, activity.getClass).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        // An intent could open a second copy of us when we are the home screen
+        activity.getSystemService(classOf[ActivityManager]).moveTaskToFront(activity.getTaskId, 0)
     var done = false
     try
       while !done do

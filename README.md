@@ -37,6 +37,11 @@ For the drums, also:
 - Let Sbooxify come back by itself after opening Spotify:
   `adb shell appops set sbooxify.app SYSTEM_ALERT_WINDOW allow`
 
+To make Sbooxify the home screen, so that it opens when the tablet starts:
+`adb shell cmd package set-home-activity sbooxify.app/.MainActivity`.
+The grid button opens the BOOX home screen, for settings and other apps. To undo it:
+`adb shell cmd package set-home-activity com.onyx/.StartupActivity`
+
 Building needs JDK 21 and `ANDROID_HOME` pointing at an Android SDK. Mill installs
 missing SDK packages once their licences are accepted.
 

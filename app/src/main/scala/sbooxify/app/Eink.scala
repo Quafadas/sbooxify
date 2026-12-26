@@ -152,6 +152,16 @@ class Eink(context: Context):
     b.setOnClickListener(_ => onTap)
     b
 
+  /** Just an icon, for something rarely needed. */
+  def small(iconId: Int, description: String)(onTap: => Unit): ImageButton =
+    val b = ImageButton(context)
+    b.setImageDrawable(icon(iconId))
+    b.setBackground(outline(3))
+    b.setStateListAnimator(null)
+    b.setContentDescription(description)
+    b.setOnClickListener(_ => onTap)
+    b
+
   def withClear(input: EditText, clear: View): FrameLayout =
     val box = FrameLayout(context)
     box.addView(input, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -168,6 +178,10 @@ class Eink(context: Context):
     val p = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
     p.setMargins(0, 0, 0, Gap)
     p
+
+  /** For a small button at the end of a row. */
+  def corner: MarginLayoutParams =
+    LinearLayout.LayoutParams(ClearWidth, LayoutParams.MATCH_PARENT)
 
   /** An equal share of a row. */
   def share(last: Boolean): MarginLayoutParams =

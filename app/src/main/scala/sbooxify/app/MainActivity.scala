@@ -1,6 +1,7 @@
 package sbooxify.app
 
 import android.app.Activity
+import android.content.{ActivityNotFoundException, Intent}
 import android.graphics.Color
 import android.os.{Bundle, Handler, Looper, SystemClock}
 import android.provider.Settings
@@ -61,7 +62,7 @@ class MainActivity extends Activity:
 
   private lazy val eink = Eink(this)
   private lazy val song = eink.input("Write a song name")
-  private lazy val clear = eink.clear(clearText())
+  private lazy val clear = eink.clear(writeNext())
   private val lyrics = LyricsSearch()
 
   /** One for each screen, always showing the same. */
@@ -109,7 +110,8 @@ class MainActivity extends Activity:
     column.addView(buttons, eink.wide)
 
     val rooms = LinearLayout(this)
-    places.foreach((p, b) => rooms.addView(b, eink.share(last = p == places.last._1)))
+    places.foreach((p, b) => rooms.addView(b, eink.share(last = false)))
+    rooms.addView(eink.small(R.drawable.ic_apps, "Other apps")(openTablet()), eink.corner)
     column.addView(rooms, eink.wide)
     savedPlace.read().flatMap(s => Place.values.find(_.toString == s)).foreach(place = _)
     showPlace()
@@ -183,8 +185,18 @@ class MainActivity extends Activity:
     getWindow.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     setContentView(writing)
 
-  override def onBackPressed(): Unit =
-    if singing then stopSinging() else super.onBackPressed()
+  /** There is nowhere to go back to from a home screen. */
+  override def onBackPressed(): Unit = if singing then stopSinging()
+
+  /** The way to the tablet's settings and other apps when we are its home screen. */
+  private def openTablet(): Unit =
+    hideKeyboard()
+    val boox = Intent().setClassName("com.onyx", "com.onyx.StartupActivity")
+    try startActivity(boox.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    catch
+      case e @ (_: ActivityNotFoundException | _: SecurityException) =>
+        Log.w(Tag, "No BOOX home screen", e)
+        startActivity(Intent(Settings.ACTION_SETTINGS))
 
   private lazy val keyboard = getSystemService(classOf[InputMethodManager])
 
@@ -199,12 +211,15 @@ class MainActivity extends Activity:
     searched = ""
     show(message, "")
 
-  /** Clears the last song and brings the keyboard back. */
-  private def startWriting(): Unit =
+  /** Brings the keyboard back for another song, leaving the songs on offer. */
+  private def writeNext(): Unit =
     clearText()
-    results.removeAllViews()
     song.requestFocus()
     keyboard.showSoftInput(song, 0)
+
+  private def startWriting(): Unit =
+    results.removeAllViews()
+    writeNext()
 
   private val penRested: Runnable = () => if written != searched then find(written)
 
@@ -243,7 +258,9 @@ class MainActivity extends Activity:
     results.removeAllViews()
     val choices = tracks.map: track =>
       eink.choice(R.drawable.ic_play, track.title, track.artists.mkString(", "), results.getWidth):
-        command(s"Starting ${track.title}...")(_.play(track.id))
+        val before = written
+        command(s"Starting ${track.title}...", if written == before && !singing then writeNext()):
+          _.play(track.id)
     offered = tracks.map(_.id).zip(choices)
     offered.foreach((id, b) => if marked.contains(id) then eink.invert(b, on = true))
     eink.tiles(choices).foreach(results.addView(_, eink.wide))
@@ -276,13 +293,14 @@ class MainActivity extends Activity:
   /** A newer command replaces one still waiting for Wi-Fi. */
   private var latest = 0
 
-  private def command(progress: String)(action: Player => Unit): Unit =
+  private def command(progress: String, afterwards: => Unit = ())(action: Player => Unit): Unit =
     latest += 1
     val mine = latest
     show(message, progress)
     patiently(mine == latest)(ask(action)):
       case Success(_) =>
         show(message, "")
+        afterwards
         poll()
       case Failure(e) => show(message, PlayerError.explain(e))
 
